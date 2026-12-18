@@ -1,0 +1,17 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.veridocket/veridocket",
+  "title": "VeriDocket Data via Apify",
+  "description": "Local website audits, Canadian CCAA and merger reviews, UK HSE fines and US eCCB filings via Apify.",
+  "version": "1.0.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.apify.com?tools=veridocket/pitchframe-local-preview-enricher,veridocket/canada-ccaa-insolvency-monitor,veridocket/canada-mergers-antitrust-monitor,veridocket/uk-hse-prosecutions-enforcement-monitor,veridocket/us-copyright-claims-board-monitor"
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/veridocket/veridocket-workflows",
+    "source": "github"
+  }
+}
