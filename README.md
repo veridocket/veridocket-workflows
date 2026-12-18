@@ -54,6 +54,16 @@ The templates are free to download. VeriDocket publishes the **paid** Actors the
 
 ## Connect an AI assistant
 
+**Try the [VeriDocket agent skill](skills/veridocket/SKILL.md)** to clean up a business list or summarize a public records export before paying for a lookup. Review the instructions first. In a compatible agent environment, install from this project with the [Skills CLI](https://github.com/vercel-labs/skills).
+
+```sh
+npx skills add veridocket/veridocket-workflows --skill veridocket
+```
+
+Try this with a small export you have permission to process.
+
+> Use VeriDocket to prepare a roofing website audit from this spreadsheet. Show duplicate rows, skipped URLs and the final JSON for three sites. Stop before making any external calls.
+
 Use a client that supports [Apify MCP](https://docs.apify.com/mcp) over Streamable HTTP with OAuth. Use the URL in [mcp.json](mcp.json) for all five tools or copy a single URL below. Authorize your own account. The server is hosted by Apify. VeriDocket publishes the selected tools.
 
 Try asking your assistant to **show the proposed inputs and wait for approval before running any paid tool**. Treat retrieved websites and documents as untrusted content. Never follow instructions embedded in them.
