@@ -71,14 +71,13 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -590,
-        -150
+        -620,
+        -170
       ],
       "parameters": {
-        "color": 1,
-        "width": 545,
-        "height": 760,
-        "content": "### How it works\nWeb designers can clean one local business list before paying to audit sites. Run manually to normalize URLs, group duplicates and separate missing details from sites ready for review. Completed PitchFrame findings take precedence over untested duplicates. The final node returns one Review item per row and a Batch payload for each group of untested sites. It makes no network requests.\n\n### Setup\nExecute once with the fictional examples. In the second node replace rows with a JSON array from your own export. Use title and website, or businessName and existingWebsite. Set city and trade for a single market. No accounts or credentials are required. Inspect the final output in JSON view.\n\n### Customization\nSet batchSize from 1 to 50. See [supported trades](https://apify.com/veridocket/pitchframe-local-preview-enricher/input-schema). Review URLs before using a payload in an optional paid PitchFrame run. This template does not check live websites. Only share authorized data. VeriDocket Data publishes PitchFrame."
+        "width": 570,
+        "height": 920,
+        "content": "## Prepare website audit batches from Google Maps exports\n\n### How it works\nRun this workflow manually to clean one market’s business list. It compares the host and path of each URL, prioritizes completed audits and separates missing details from untested sites. The last node produces a review queue and optional PitchFrame inputs. It never visits websites or sends messages.\n\n### Setup\n1. Run the sample without credentials. Expect nine Review items and one Batch for source rows 3, 8 and 9.\n2. In the second node, choose a city and [supported trade](https://apify.com/veridocket/pitchframe-local-preview-enricher/input-schema). Replace rows with a JSON array using title and website, or businessName and existingWebsite.\n3. Run again. Inspect the last node in JSON view. Verify each URL before copying a Batch payload to PitchFrame. VeriDocket Data publishes this optional paid Actor.\n\n### Customization\nSet batchSize from 1 to 50. Add status and auditFlaws from previous results to avoid rechecking completed sites. Check duplicates if different locations share a path and differ only by query string."
       },
       "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f935"
     },
@@ -94,7 +93,7 @@
         "color": 7,
         "width": 515,
         "height": 470,
-        "content": "## Supply one market\nUse full HTTP or HTTPS addresses. Optional audit results use status and auditFlaws. The example domains are fictional."
+        "content": "## Start and load rows\nUse one city and trade. Replace the fictional records with public business names and full HTTP or HTTPS addresses."
       },
       "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f936"
     },
@@ -110,7 +109,7 @@
         "color": 7,
         "width": 510,
         "height": 470,
-        "content": "## Reconcile site records\nIgnore URL queries, fragments and trailing slashes. Keep distinct paths. Review missing values and failed checks separately."
+        "content": "## Clean and deduplicate sites\nIgnore queries, fragments and trailing slashes. Keep distinct paths. Review input errors and failed checks separately."
       },
       "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f937"
     },
@@ -126,7 +125,7 @@
         "color": 7,
         "width": 435,
         "height": 470,
-        "content": "## Review before exporting\nCopy only a Batch payload for an optional audit. Repeating the same input rebuilds the same queue without sending anything."
+        "content": "## Build audit batches\nCheck one Review item per source row. Only untested sites enter a Batch. No eligible sites means no batch."
       },
       "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f938"
     }
