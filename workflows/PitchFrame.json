@@ -1,0 +1,240 @@
+{
+  "name": "Audit local business websites and review mobile previews with PitchFrame",
+  "nodes": [
+    {
+      "name": "Start review",
+      "id": "ce6d62d7-4004-44f3-8745-101010101010",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        260
+      ],
+      "parameters": {}
+    },
+    {
+      "name": "Choose demo or live input",
+      "id": "ce6d62d7-4004-44f3-8745-101010101011",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        230,
+        260
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"live\": false,\n  \"city\": \"Austin, TX\",\n  \"trade\": \"roofing\",\n  \"businesses\": []\n}",
+        "options": {}
+      }
+    },
+    {
+      "name": "Validate and limit to three",
+      "id": "ce6d62d7-4004-44f3-8745-101010101012",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        470,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nif (cfg.live !== true) return [{json:{live:false}}];\nconst city = String(cfg.city || '').trim();\nconst trade = String(cfg.trade || '').trim().toLowerCase();\nconst trades = 'roofing hvac plumbing dentist medspa auto_detailing landscaping electrical remodeling cleaning pest_control legal_cpa'.split(' ');\nif (!city || !trades.includes(trade)) throw Error('Set a city and a supported trade. See the Actor input page.');\nif (!Array.isArray(cfg.businesses)) throw Error('businesses must be an array.');\nconst businesses = [];\nconst seen = new Set();\nfor (const b of cfg.businesses) {\n  const businessName = String(b.businessName || b.title || b.name || '').trim();\n  const existingWebsite = String(b.existingWebsite || b.website || '').trim();\n  if (!businessName || !/^https?:\\/\\/[^\\s/]+/i.test(existingWebsite)) continue;\n  const host = existingWebsite.split('/')[2];\n  if (!host || host.includes('@') || /[?#]/.test(existingWebsite)) continue;\n  const key = existingWebsite.replace(host,host.toLowerCase()).replace(/\\/$/,'');\n  if (seen.has(key)) continue;\n  seen.add(key);\n  businesses.push({businessName,existingWebsite,city:String(b.city || city),state:String(b.state || '')});\n  if (businesses.length === 3) break;\n}\nif (cfg.businesses.length && !businesses.length) throw Error('No valid rows. Provide a business name and a full website URL.');\nconst payload = {city,trade,maxItems:businesses.length || 3,auditExistingSites:true};\nif (businesses.length) payload.businesses = businesses;\nreturn [{json:{live:true,payload}}];"
+      }
+    },
+    {
+      "name": "Live audit enabled?",
+      "id": "ce6d62d7-4004-44f3-8745-101010101013",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        710,
+        260
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "21836b0f-530b-436b-8814-2534871227dd",
+              "leftValue": "={{ $json.live }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Audit with PitchFrame on Apify",
+      "id": "ce6d62d7-4004-44f3-8745-101010101014",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        130
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.apify.com/v2/actors/veridocket~pitchframe-local-preview-enricher/run-sync-get-dataset-items?maxTotalChargeUsd=0.20&restartOnError=false&format=json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.payload }}",
+        "options": {
+          "timeout": 310000
+        }
+      },
+      "alwaysOutputData": true,
+      "retryOnFail": false
+    },
+    {
+      "name": "Load fictional examples",
+      "id": "ce6d62d7-4004-44f3-8745-101010101015",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
+        400
+      ],
+      "parameters": {
+        "jsCode": "return [\n {businessName:'Sample • Birch Roofing',auditScore:58,auditFlaws:['No mobile viewport','No click-to-call link'],status:'enriched',sample:true},\n {businessName:'Sample • Cedar Roofing',auditScore:93,auditFlaws:[],status:'enriched',sample:true},\n {businessName:'Sample • Pine Roofing',status:'error',sample:true}\n].map(json=>({json}));"
+      }
+    },
+    {
+      "name": "Prioritize sites for manual review",
+      "id": "ce6d62d7-4004-44f3-8745-101010101016",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1270,
+        260
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(({json:r})=>{\n  const issues = Array.isArray(r.auditFlaws) ? r.auditFlaws.map(String) : [];\n  const ok = r.status==='enriched' && Array.isArray(r.auditFlaws);\n  const next = !ok ? (r.status === 'budget_stopped' ? 'Review spending limit' : 'Check run or missing data') : issues.length ? 'Verify on the live site' : 'No flags returned';\n  return {json:{mode:r.sample?'DEMO':'LIVE',business:r.businessName || '(no record)',action:next,issueCount:ok?issues.length:null,findings:issues.join(' | '),website:r.existingWebsite || '',preview:r.hostedPreviewUrl || r.pitchframePreviewUrl || '',score:r.auditScore ?? null}};\n}).sort((a,b)=>(b.json.issueCount??-1)-(a.json.issueCount??-1));"
+      }
+    },
+    {
+      "name": "Start here",
+      "id": "ce6d62d7-4004-44f3-8745-101010101017",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -205
+      ],
+      "parameters": {
+        "width": 670,
+        "height": 345,
+        "color": 5,
+        "content": "## Find website issues worth verifying\n**Demo** · Execute the workflow with live set to false. Inspect the last node in Table view. The examples are fictional and require no API request.\n\n**Live** · In the HTTP node select Header Auth. Create a credential with the Name field set to Authorization with value Bearer YOUR_APIFY_TOKEN. Use the credential manager. If n8n requires a credential before demo mode, select a temporary Header Auth credential with a dummy value for the demo. In the input node set live to true and choose a city and trade. Empty businesses enables city discovery.\n\n**Costs** · A live run uses your Apify balance. The request caps each run at US$0.20. Check Apify Runs before repeating a timed-out request. No outreach is sent."
+      }
+    },
+    {
+      "name": "Use your own data",
+      "id": "ce6d62d7-4004-44f3-8745-101010101018",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -320
+      ],
+      "parameters": {
+        "width": 795,
+        "height": 345,
+        "color": 7,
+        "content": "## Audit an existing list\nPaste an array into businesses using rows like the one below. Only include public business data you have permission to share with Apify and PitchFrame. Use a single trade per run.\n\n`[{\"title\":\"Example Roofing\",\"website\":\"https://example.org\",\"city\":\"Austin\",\"state\":\"TX\"}]`\n\nThe workflow accepts title or businessName and website or existingWebsite. It keeps up to three unique URLs. Check the findings and preview manually before contacting anyone. A technical issue does not establish buying intent.\n\n[Supported trades and pricing](https://apify.com/veridocket/pitchframe-local-preview-enricher/input-schema) · Created by VeriDocket, publisher of the paid Actor."
+      }
+    }
+  ],
+  "connections": {
+    "Start review": {
+      "main": [
+        [
+          {
+            "node": "Choose demo or live input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose demo or live input": {
+      "main": [
+        [
+          {
+            "node": "Validate and limit to three",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate and limit to three": {
+      "main": [
+        [
+          {
+            "node": "Live audit enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Live audit enabled?": {
+      "main": [
+        [
+          {
+            "node": "Audit with PitchFrame on Apify",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Load fictional examples",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Audit with PitchFrame on Apify": {
+      "main": [
+        [
+          {
+            "node": "Prioritize sites for manual review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load fictional examples": {
+      "main": [
+        [
+          {
+            "node": "Prioritize sites for manual review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}

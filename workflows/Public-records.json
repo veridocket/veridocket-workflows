@@ -1,0 +1,240 @@
+{
+  "name": "Review public records from CCAA, Canadian mergers, UK HSE or US eCCB with Apify",
+  "nodes": [
+    {
+      "name": "Start review",
+      "id": "ce6d62d7-4004-44f3-8745-101010101010",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        260
+      ],
+      "parameters": {}
+    },
+    {
+      "name": "Choose demo or live input",
+      "id": "ce6d62d7-4004-44f3-8745-101010101011",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        230,
+        260
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"live\": false,\n  \"feed\": \"ccaa\",\n  \"maxItems\": 3\n}",
+        "options": {}
+      }
+    },
+    {
+      "name": "Validate feed and row limit",
+      "id": "ce6d62d7-4004-44f3-8745-101010101012",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        470,
+        260
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $input.first().json;\nconst feeds = {\"ccaa\":\"canada-ccaa-insolvency-monitor\",\"mergers\":\"canada-mergers-antitrust-monitor\",\"hse\":\"uk-hse-prosecutions-enforcement-monitor\",\"eccb\":\"us-copyright-claims-board-monitor\"};\nconst feed = cfg.feed;\nif (!Object.prototype.hasOwnProperty.call(feeds,feed)) throw Error(\"Choose ccaa, mergers, hse or eccb.\");\nif (cfg.live !== true) return [{json:{live:false,feed}}];\nif (!Number.isInteger(cfg.maxItems) || cfg.maxItems < 1 || cfg.maxItems > 10) throw Error(\"Choose 1 to 10 rows.\");\nconst payload = {maxItems:cfg.maxItems,onlyNew:false};\nif (feed === 'eccb') payload.mode = 'documents';\nif (feed === 'ccaa') payload.includeDetails = true;\nreturn [{json:{live:true,slug:feeds[feed],payload}}];"
+      }
+    },
+    {
+      "name": "Live lookup enabled?",
+      "id": "ce6d62d7-4004-44f3-8745-101010101013",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        710,
+        260
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "21836b0f-530b-436b-8814-2534871227dd",
+              "leftValue": "={{ $json.live }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "name": "Retrieve records from Apify",
+      "id": "ce6d62d7-4004-44f3-8745-101010101014",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        980,
+        130
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.apify.com/v2/actors/veridocket~{{ $json.slug }}/run-sync-get-dataset-items?maxTotalChargeUsd=0.20&restartOnError=false&format=json",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.payload }}",
+        "options": {
+          "timeout": 310000
+        }
+      },
+      "alwaysOutputData": true,
+      "retryOnFail": false
+    },
+    {
+      "name": "Load fictional examples",
+      "id": "ce6d62d7-4004-44f3-8745-101010101015",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        980,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const rows = {\n  ccaa:{companyName:'Sample Manufacturing',courtFileNumber:'DEMO-101',monitorFirm:'Example Monitor',initialOrderDate:'2026-02-01'},\n  mergers:{partiesRaw:'Sample Group / Example Holdings',dealId:'DEMO-102',openedDate:'2026-02-02',outcomeLabel:'Under review'},\n  hse:{headline:'Sample workplace prosecution',postId:'DEMO-103',publishedAtUtc:'2026-02-03',fineAmountGbp:20000,costsAmountGbp:1300},\n  eccb:{documentTitle:'Sample order',docketNumber:'DEMO-104',filedAtRaw:'2026-02-04',documentType:'Order'}\n};\nreturn [{json:{sample:true,...rows[$input.first().json.feed]}}];"
+      }
+    },
+    {
+      "name": "Format the review table",
+      "id": "ce6d62d7-4004-44f3-8745-101010101016",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1270,
+        260
+      ],
+      "parameters": {
+        "jsCode": "return $input.all().map(({json:r})=>{\nconst money = n=>n==null?'unreported':'GBP '+n;\nlet row;\nif(r.companyName) row=['CCAA',r.initialOrderDate,r.companyName,r.courtFileNumber,r.monitorFirm,r.detailUrl];\nelse if(r.partiesRaw || r.dealId) row=['Merger review',r.concludedDate || r.openedDate,r.partiesRaw,r.dealId,r.outcomeLabel,r.sourceUrl];\nelse if(r.headline) row=['HSE',r.publishedAtUtc,r.headline,r.postId,'Fine '+money(r.fineAmountGbp)+' / costs '+money(r.costsAmountGbp),r.url];\nelse if(r.docketNumber || r.documentTitle) row=['eCCB',r.filedAtRaw,r.documentTitle || r.caption,r.docketNumber,r.documentType,r.documentUrl || r.caseUrl];\nelse row=['Review run','','Missing or unexpected record','',r.status || 'No rows',''];\nconst [feed,date,title,reference,detail,source]=row;\nreturn {json:{mode:r.sample?'DEMO':'LIVE',feed,date:date??'',title:title??'',reference:reference??'',detail:detail??'',source:source??''}};\n});"
+      }
+    },
+    {
+      "name": "Start here",
+      "id": "ce6d62d7-4004-44f3-8745-101010101017",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -205
+      ],
+      "parameters": {
+        "width": 670,
+        "height": 345,
+        "color": 5,
+        "content": "## Review a public record\nOpen the input node and choose ccaa, mergers, hse or eccb. Execute with live set to false for a fictional record. Inspect the last node in Table view.\n\nFor live requests, configure Header Auth in the HTTP node. Set Name to Authorization and Value to Bearer YOUR_APIFY_TOKEN. Set live to true only after checking the selected Actor's price. Each manual execution queries one feed for 1–10 rows with a US$0.20 cap. Check Apify Runs before retrying a timeout."
+      }
+    },
+    {
+      "name": "Use your own data",
+      "id": "ce6d62d7-4004-44f3-8745-101010101018",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        660,
+        -320
+      ],
+      "parameters": {
+        "width": 795,
+        "height": 345,
+        "color": 7,
+        "content": "## Select one source per run\n- **ccaa** · [Find Canadian CCAA filings](https://apify.com/veridocket/canada-ccaa-insolvency-monitor)\n- **mergers** · [Follow Canadian merger reviews](https://apify.com/veridocket/canada-mergers-antitrust-monitor)\n- **hse** · [Review UK workplace fines](https://apify.com/veridocket/uk-hse-prosecutions-enforcement-monitor)\n- **eccb** · [Track US Copyright Claims Board documents](https://apify.com/veridocket/us-copyright-claims-board-monitor)\n\nThese are snapshots. Repeating a live run may return the same rows and incur charges again. Check the official records before relying on dates or amounts. Created by VeriDocket, publisher of the paid Actors."
+      }
+    }
+  ],
+  "connections": {
+    "Start review": {
+      "main": [
+        [
+          {
+            "node": "Choose demo or live input",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Choose demo or live input": {
+      "main": [
+        [
+          {
+            "node": "Validate feed and row limit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate feed and row limit": {
+      "main": [
+        [
+          {
+            "node": "Live lookup enabled?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Live lookup enabled?": {
+      "main": [
+        [
+          {
+            "node": "Retrieve records from Apify",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Load fictional examples",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Retrieve records from Apify": {
+      "main": [
+        [
+          {
+            "node": "Format the review table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Load fictional examples": {
+      "main": [
+        [
+          {
+            "node": "Format the review table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
