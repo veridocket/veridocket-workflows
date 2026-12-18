@@ -1,0 +1,4 @@
+interface:
+  display_name: "VeriDocket Data"
+  short_description: "Prepare and review website audits and public records"
+  default_prompt: "Use $veridocket to prepare a small Apify input and show it to me before running any paid tool."
