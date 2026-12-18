@@ -4,6 +4,15 @@ Turn a local business export into a prioritized website review list, or check a 
 
 **Choose a workflow** · [Website audits](workflows/PitchFrame.json) · [Public records](workflows/Public-records.json) · [Connect an AI assistant](#connect-an-ai-assistant)
 
+## Clean a Google Maps export before paying for audits
+
+[Download the free website review workflow](https://raw.githubusercontent.com/veridocket/veridocket-workflows/main/workflows/Website-review.json) and import it into n8n. It runs without credentials, outbound requests or an Apify account. [See the n8n import test](https://github.com/veridocket/veridocket-workflows/actions/runs/50215272639).
+
+1. Execute the fictional example. The last node should return a batch for source rows 3, 8 and 9, followed by all nine rows with recommended actions.
+2. Replace `rows` in the second node with a JSON array of business records from one city and trade. Include `title` and `website`, or `businessName` and `existingWebsite`. Earlier PitchFrame results can include `status` and `auditFlaws`.
+3. Review duplicates and errors. The workflow groups sites by host and path, ignores query strings and fragments, and prefers completed results over untested duplicates. Check any sites that use query parameters to distinguish locations.
+4. For an optional paid audit, copy **only** the `payload` from one Batch item into the [PitchFrame Actor](https://apify.com/veridocket/pitchframe-local-preview-enricher) JSON input. Check the URLs, pricing and row limit before running. If no rows qualify, there is no batch.
+
 ## Audit a Google Maps export
 
 1. Download the raw [PitchFrame workflow](https://raw.githubusercontent.com/veridocket/veridocket-workflows/main/workflows/PitchFrame.json). Choose **Import from File** in n8n. Leave `live` set to `false` and execute the workflow.
