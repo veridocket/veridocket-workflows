@@ -1,0 +1,59 @@
+name: Test website audit preparation in n8n
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'workflows/Website-review.json'
+      - '.github/workflows/test-website-review.yml'
+permissions:
+  contents: read
+jobs:
+  import-and-run:
+    if: github.repository == 'veridocket/veridocket-workflows' && github.actor == 'veridocket'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Import into an empty n8n instance and check both executions
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none -i --entrypoint /bin/sh \
+            -e N8N_DIAGNOSTICS_ENABLED=false -e N8N_VERSION_NOTIFICATIONS_ENABLED=false \
+            -e N8N_TEMPLATES_ENABLED=false -e N8N_PERSONALIZATION_ENABLED=false \
+            -v "$PWD/workflows/Website-review.json:/tmp/input.json:ro" \
+            n8nio/n8n:latest -es <<'SH'
+          n8n --version
+          n8n import:workflow --input=/tmp/input.json
+          n8n export:workflow --all --output=/tmp/current.json
+          id="$(node -p "require('/tmp/current.json')[0].id")"
+          for attempt in 1 2; do
+            n8n execute --id="$id" > /tmp/result || { cat /tmp/result; exit 1; }
+            node <<'NODE'
+          const fs = require('node:fs');
+          const assert = require('node:assert/strict');
+          const raw = fs.readFileSync('/tmp/result','utf8');
+
+          let result;
+          for (const match of raw.matchAll(/^\{/gm)) {
+            try { result=JSON.parse(raw.slice(match.index,raw.lastIndexOf('}')+1)); break; } catch {}
+          }
+          const name='Build review queue and audit batches';
+          const runs=result?.data?.resultData?.runData || result?.resultData?.runData;
+          if (!runs?.[name]) {console.log(raw.slice(0,800),raw.slice(-1100));throw Error('No final node output');}
+          const rows=runs[name][0].data.main[0].map(r=>r.json);
+          console.log(JSON.stringify(rows));
+          assert.equal(rows.length,10);
+          assert.equal(rows[0].payload.maxItems,3);
+          assert.deepEqual(rows[0].payload.businesses.map(x=>x.businessName),['Cedar Roofing','Oak Roofing','Fir Roofing']);
+          assert.deepEqual(rows.slice(1).map(r=>r.action),['Verify findings','Check previous run','Ready for audit','Ready for audit','Ready for audit','No flags reported','Repair input','Repair input','Duplicate']);
+          const file='/tmp/previous.json';
+          if(fs.existsSync(file)) assert.deepEqual(rows,JSON.parse(fs.readFileSync(file,'utf8')));
+          fs.writeFileSync(file,JSON.stringify(rows));
+          console.log('Verified one audit batch and nine review rows.');
+          NODE
+          done
+          SH
