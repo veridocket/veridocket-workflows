@@ -1,0 +1,185 @@
+{
+  "name": "Clean Google Maps business exports and prepare deduplicated website audit batches for PitchFrame",
+  "nodes": [
+    {
+      "name": "Start website review",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        80,
+        160
+      ],
+      "parameters": {},
+      "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f930"
+    },
+    {
+      "name": "Set city, trade and business rows",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        320,
+        160
+      ],
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"city\": \"Austin, TX\",\n  \"trade\": \"roofing\",\n  \"batchSize\": 3,\n  \"rows\": [\n    {\n      \"title\": \"Birch Roofing\",\n      \"website\": \"https://birch.example/\",\n      \"auditFlaws\": [\n        \"Missing click-to-call link\",\n        \"No mobile viewport\"\n      ],\n      \"status\": \"enriched\"\n    },\n    {\n      \"title\": \"Birch duplicate\",\n      \"website\": \"https://BIRCH.example/?utm_source=maps\"\n    },\n    {\n      \"name\": \"Cedar Roofing\",\n      \"website\": \"https://cedar.example\"\n    },\n    {\n      \"businessName\": \"Pine Roofing\",\n      \"existingWebsite\": \"https://pine.example\",\n      \"status\": \"error\"\n    },\n    {\n      \"title\": \"Willow Roofing\",\n      \"website\": \"\"\n    },\n    {\n      \"title\": \"Ash Roofing\",\n      \"website\": \"https://ash.example\",\n      \"status\": \"enriched\",\n      \"auditFlaws\": []\n    },\n    {\n      \"title\": \"Bad link\",\n      \"website\": \"not a url\"\n    },\n    {\n      \"title\": \"Oak Roofing\",\n      \"website\": \"https://oak.example\"\n    },\n    {\n      \"title\": \"Fir Roofing\",\n      \"website\": \"https://fir.example\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f931"
+    },
+    {
+      "name": "Check names and normalize website URLs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        630,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const input = $input.first().json;\nconst rows = input.rows;\nconst city = String(input.city || '').trim();\nconst trade = String(input.trade || '').trim().toLowerCase();\nconst size = input.batchSize;\nif (!city || !'roofing hvac plumbing dentist medspa auto_detailing landscaping electrical remodeling cleaning pest_control legal_cpa'.split(' ').includes(trade)) throw Error('Choose a city and a supported trade in the input node.');\nif (!Number.isInteger(size) || size < 1 || size > 50) throw Error('Choose a whole batch size from 1 to 50.');\nif (!Array.isArray(rows) || rows.length === 0) throw Error('Paste a non-empty array of business records into rows.');\nreturn rows.map((row,index) => {\n  const r = row || {};\n  const name = String(r.businessName || r.title || r.name || '').trim();\n  const raw = String(r.existingWebsite || r.website || '').trim();\n  const m = raw.match(/^(https?):\\/\\/([a-z0-9.-]+)(\\/[^\\s?#\\\\]*)?(?:[?#].*)?$/i);\n  let url = '', key = '';\n  if (m && /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$/i.test(m[2]) && !/\\.(local|internal|localhost|lan|home)$/i.test(m[2])) {\n    const host = m[2].toLowerCase();\n    const path = (m[3] || '').replace(/\\/+$/,'');\n    key = host + path;\n    url = m[1].toLowerCase() + '://' + key;\n  }\n  const problem = !name ? 'Missing name' : !raw ? 'Missing website' : !url ? 'Check URL format' : '';\n  const issues = Array.isArray(r.auditFlaws) ? r.auditFlaws.filter(x=>typeof x==='string' && x.trim()).map(x=>x.trim()) : null;\n  const status = String(r.status || '').toLowerCase().trim();\n  return {json:{id:index+1, name, url, key, problem, issues, status, city, trade, size}};\n});"
+      },
+      "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f932"
+    },
+    {
+      "name": "Select one record per site and flag exceptions",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(x=>x.json);\nconst best = new Map();\nfunction confidence(r){\n  if (r.status === 'enriched' && r.issues !== null) return 3;\n  if (r.status || r.issues !== null) return 2;\n  return 1;\n}\nfor(const row of rows){\n  if(row.problem) continue;\n  const old=best.get(row.key);\n  if(!old || confidence(row)>confidence(old)) best.set(row.key,row);\n}\nreturn rows.map(r=>{\n  const primary = best.get(r.key);\n  let action, reason, priority;\n  if (r.problem) {\n    action='Repair input'; reason=r.problem; priority=4;\n  } else if (primary.id!==r.id) {\n    action='Duplicate'; reason='See source row '+primary.id; priority=5;\n  } else if (r.status==='enriched' && r.issues!==null) {\n    action=r.issues.length?'Verify findings':'No flags reported';\n    reason=r.issues.join(' | ') || 'No issues returned by these checks'; priority=r.issues.length?0:3;\n  } else if (r.status || r.issues!==null) {\n    action='Check previous run'; reason=r.status || 'Incomplete audit'; priority=1;\n  } else {\n    action='Ready for audit'; reason='No prior audit supplied'; priority=2;\n  }\n  return {json:{...r,action,reason,priority}};\n});"
+      },
+      "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f933"
+    },
+    {
+      "name": "Build review queue and audit batches",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1170,
+        160
+      ],
+      "parameters": {
+        "jsCode": "const rows = $input.all().map(x=>x.json);\nconst pending=rows.filter(r=>r.action==='Ready for audit');\nconst {city,trade,size}=rows[0];\nconst output=[];\nfor(let i=0;i<pending.length;i+=size){\n  const chunk=pending.slice(i,i+size);\n  const batch=1+Math.floor(i/size);\n  const businesses=chunk.map(r=>{\n    r.batch=batch;\n    return {businessName:r.name,existingWebsite:r.url,city};\n  });\n  output.push({json:{type:'Batch',batch,sourceRows:chunk.map(r=>r.id).join(', '),action:'Review before use',payload:{city,trade,maxItems:businesses.length,auditExistingSites:true,businesses}}});\n}\nrows.sort((a,b)=>a.priority-b.priority || (b.issues?.length || 0)-(a.issues?.length || 0) || a.id-b.id);\nfor (const r of rows) {\n  output.push({json:{type:'Review',sourceRows:String(r.id),business:r.name,website:r.url,action:r.action,reason:r.reason,batch:r.batch || null}});\n}\nreturn output;"
+      },
+      "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f934"
+    },
+    {
+      "name": "Workflow guide",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -590,
+        -150
+      ],
+      "parameters": {
+        "color": 1,
+        "width": 545,
+        "height": 760,
+        "content": "### How it works\nWeb designers can clean one local business list before paying to audit sites. Run manually to normalize URLs, group duplicates and separate missing details from sites ready for review. Completed PitchFrame findings take precedence over untested duplicates. The final node returns one Review item per row and a Batch payload for each group of untested sites. It makes no network requests.\n\n### Setup\nExecute once with the fictional examples. In the second node replace rows with a JSON array from your own export. Use title and website, or businessName and existingWebsite. Set city and trade for a single market. No accounts or credentials are required. Inspect the final output in JSON view.\n\n### Customization\nSet batchSize from 1 to 50. See [supported trades](https://apify.com/veridocket/pitchframe-local-preview-enricher/input-schema). Review URLs before using a payload in an optional paid PitchFrame run. This template does not check live websites. Only share authorized data. VeriDocket Data publishes PitchFrame."
+      },
+      "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f935"
+    },
+    {
+      "name": "Input section",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -75
+      ],
+      "parameters": {
+        "color": 7,
+        "width": 515,
+        "height": 470,
+        "content": "## Supply one market\nUse full HTTP or HTTPS addresses. Optional audit results use status and auditFlaws. The example domains are fictional."
+      },
+      "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f936"
+    },
+    {
+      "name": "Matching section",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        550,
+        -75
+      ],
+      "parameters": {
+        "color": 7,
+        "width": 510,
+        "height": 470,
+        "content": "## Reconcile site records\nIgnore URL queries, fragments and trailing slashes. Keep distinct paths. Review missing values and failed checks separately."
+      },
+      "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f937"
+    },
+    {
+      "name": "Results section",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1090,
+        -75
+      ],
+      "parameters": {
+        "color": 7,
+        "width": 435,
+        "height": 470,
+        "content": "## Review before exporting\nCopy only a Batch payload for an optional audit. Repeating the same input rebuilds the same queue without sending anything."
+      },
+      "id": "2a8f2c25-9a6c-48ed-a88a-bc10c785f938"
+    }
+  ],
+  "connections": {
+    "Start website review": {
+      "main": [
+        [
+          {
+            "node": "Set city, trade and business rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set city, trade and business rows": {
+      "main": [
+        [
+          {
+            "node": "Check names and normalize website URLs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check names and normalize website URLs": {
+      "main": [
+        [
+          {
+            "node": "Select one record per site and flag exceptions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Select one record per site and flag exceptions": {
+      "main": [
+        [
+          {
+            "node": "Build review queue and audit batches",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "pinData": {}
+}
